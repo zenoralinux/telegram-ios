@@ -59,10 +59,10 @@ jobs:
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$BAZEL_USER_ROOT" \
-            --disableProvisioningProfiles \
             build \
             --configurationPath="build-system/appstore-configuration.json" \
             --codesigningInformationPath=build-system/fake-codesigning \
+            --bazelArguments=--//Telegram:disableProvisioningProfiles \
             --configuration=release_arm64 \
             --buildNumber="$BUILD_NUMBER"
 
@@ -110,6 +110,23 @@ jobs:
             Compatibility with iDroid is not guaranteed.
           files: |
             /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-            /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
             /Users/Shared/telegram-ios/build/artifacts/SHA256SUMS.txt
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
+
+      - name: Verify published release contains downloadable IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="telegram-${APP_VERSION}-${BUILD_NUMBER}-${UPSTREAM_SHORT_SHA}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets > release.json
+          python3 - <<'PY'
+          import json, sys
+          release = json.load(open("release.json"))
+          assets = release.get("assets", [])
+          ipa = [a for a in assets if a.get("name") == "Telegram.ipa" and a.get("size", 0) > 0]
+          if not ipa:
+              print("Release exists but Telegram.ipa is missing or empty.")
+              sys.exit(1)
+          print("Verified public release asset:", ipa[0].get("url"))
+          PY
